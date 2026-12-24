@@ -4,26 +4,69 @@ import '../screens/dashboard_screen.dart';
 import '../screens/camera_screen.dart';
 import '../screens/riwayat_absensi.dart';
 import '../screens/settings_screen.dart';
+import '../services/user_profile_service.dart';
 
-class CustomBottomNav extends StatelessWidget {
+class CustomBottomNav extends StatefulWidget {
   final int activeIndex;
 
   const CustomBottomNav({super.key, required this.activeIndex});
 
-  // Logika Navigasi
-  void _onTap(BuildContext context, int index) {
-    if (index == activeIndex) return;
+  @override
+  State<CustomBottomNav> createState() => _CustomBottomNavState();
+}
 
-    final List<Widget> pages = [
-      const DashboardScreen(), // Index 0
-      const CameraScreen(), // Index 1
-      const RiwayatAbsensiPage(nip: 'TA-2026-001'), // Index 2
-      const SettingsScreen(), // Index 3
-    ];
+class _CustomBottomNavState extends State<CustomBottomNav> {
+  // Mencegah tap ganda memicu dua navigasi selagi profil masih diambil
+  // untuk tab Reports (lihat _openReports).
+  bool _isLoadingReports = false;
+
+  // Logika Navigasi
+  Future<void> _onTap(BuildContext context, int index) async {
+    if (index == widget.activeIndex || _isLoadingReports) return;
+
+    if (index == 2) {
+      await _openReports(context);
+      return;
+    }
+
+    final Widget page = switch (index) {
+      0 => const DashboardScreen(),
+      1 => const CameraScreen(),
+      _ => const SettingsScreen(), // index 3
+    };
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (_) => pages[index]),
+      MaterialPageRoute(builder: (_) => page),
+    );
+  }
+
+  /// Tab "Reports" sebelumnya selalu membuka riwayat milik NIP yang
+  /// di-hardcode ('TA-2026-001'), bukan milik karyawan yang sedang login —
+  /// siapa pun yang login akan diarahkan ke NIP itu. Ambil dulu profil
+  /// karyawan aktif via [UserProfileService] (sumber tunggal data profil
+  /// yang sama dipakai Dashboard & Settings) baru buka halaman riwayat.
+  Future<void> _openReports(BuildContext context) async {
+    setState(() => _isLoadingReports = true);
+
+    final hasil = await UserProfileService.fetch();
+
+    if (!mounted) return;
+    setState(() => _isLoadingReports = false);
+    if (!context.mounted) return;
+
+    if (hasil.status != ProfileStatus.ok || hasil.profile == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Gagal memuat profil. Coba lagi.')),
+      );
+      return;
+    }
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RiwayatAbsensiPage(nip: hasil.profile!.nip),
+      ),
     );
   }
 
@@ -62,6 +105,7 @@ class CustomBottomNav extends StatelessWidget {
             "Reports",
             2,
             () => _onTap(context, 2),
+            isLoading: _isLoadingReports,
           ),
           _buildNavItem(
             Icons.settings_outlined,
@@ -78,9 +122,10 @@ class CustomBottomNav extends StatelessWidget {
     IconData icon,
     String label,
     int index,
-    VoidCallback onTap,
-  ) {
-    final bool isActive = activeIndex == index;
+    VoidCallback onTap, {
+    bool isLoading = false,
+  }) {
+    final bool isActive = widget.activeIndex == index;
 
     return InkWell(
       onTap: onTap,
@@ -97,11 +142,22 @@ class CustomBottomNav extends StatelessWidget {
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(
-              icon,
-              color: isActive ? AppColors.darkGreen : AppColors.textGrey,
-              size: 24,
-            ),
+            child: isLoading
+                ? SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: isActive
+                          ? AppColors.darkGreen
+                          : AppColors.textGrey,
+                    ),
+                  )
+                : Icon(
+                    icon,
+                    color: isActive ? AppColors.darkGreen : AppColors.textGrey,
+                    size: 24,
+                  ),
           ),
           const SizedBox(height: 4),
           Text(

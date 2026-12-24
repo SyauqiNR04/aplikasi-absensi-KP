@@ -69,6 +69,13 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+# app_device_integrity 1.1.0 di pub.dev crash fatal saat Activity di-detach
+# (mis. tombol back) — lihat third_party/app_device_integrity/PATCH.md.
+# Hapus override ini begitu upstream merilis perbaikan.
+dependency_overrides:
+  app_device_integrity:
+    path: ./third_party/app_device_integrity
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 

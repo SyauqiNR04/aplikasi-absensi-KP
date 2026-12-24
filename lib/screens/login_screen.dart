@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/api_config.dart';
 import '../constants/app_styles.dart';
+import '../services/session_manager.dart';
 import 'dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -28,20 +29,21 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final response = await http.post(
-        Uri.parse('http://192.168.100.234/backend-absensi/public/api/login'),
-        headers: {'Accept': 'application/json'},
-        body: {
-          'nip': _nipController.text,
-          'password': _passwordController.text,
-        },
-      );
+      final response = await http
+          .post(
+            Uri.parse(ApiConfig.buildUrl(ApiConfig.loginEndpoint)),
+            headers: {'Accept': 'application/json'},
+            body: {
+              'nip': _nipController.text,
+              'password': _passwordController.text,
+            },
+          )
+          .timeout(const Duration(seconds: 10));
 
       final responseData = jsonDecode(response.body);
 
       if (response.statusCode == 200 && responseData['success'] == true) {
-        SharedPreferences prefs = await SharedPreferences.getInstance();
-        await prefs.setString('token', responseData['data']['token']);
+        await SessionManager.saveToken(responseData['data']['token']);
 
         if (mounted) {
           Navigator.pushAndRemoveUntil(
@@ -56,18 +58,15 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       }
     } catch (e) {
+      debugPrint('LOGIN ERROR DETAIL: $e');
       if (mounted) {
-        _tampilkanPesan('Gagal terhubung ke server.');
+        _tampilkanPesan('Error: $e');
       }
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
       }
     }
-  }
-
-  void _tampilkanPesan(String pesan) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pesan)));
   }
 
   @override
@@ -101,92 +100,21 @@ class _LoginScreenState extends State<LoginScreen> {
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.darkGreen,
+                  color: AppColors.textDark,
                 ),
               ),
-              const SizedBox(height: 32),
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      "Sign In",
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    _buildLabel("CORPORATE ID / EMAIL", AppColors.textGrey),
-                    TextField(
-                      controller: _nipController,
-                      style: const TextStyle(color: AppColors.textDark),
-                      decoration: _inputDecoration(
-                        "e.g. EMP-9928",
-                        Icons.badge_outlined,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _buildLabel("PASSWORD", AppColors.textGrey),
-                    TextField(
-                      controller: _passwordController,
-                      obscureText: _obscurePassword,
-                      style: const TextStyle(color: AppColors.textDark),
-                      decoration: _inputDecoration(
-                        "••••••••",
-                        Icons.lock_outline,
-                        suffix: IconButton(
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: AppColors.textGrey,
-                            size: 20,
-                          ),
-                          onPressed: () => setState(
-                            () => _obscurePassword = !_obscurePassword,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.darkGreen,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        onPressed: _isLoading ? null : _login,
-                        child: _isLoading
-                            ? const CircularProgressIndicator(
-                                color: Colors.white,
-                              )
-                            : const Text(
-                                "Login",
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                ),
-                              ),
-                      ),
-                    ),
-                  ],
+              const SizedBox(height: 8),
+              const Text(
+                "Login dengan aman",
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textGrey,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
+              const SizedBox(height: 40),
+              _buildLoginForm(),
               const SizedBox(height: 24),
-              // Akun karyawan dibuat oleh admin lewat dashboard web, bukan
-              // didaftarkan sendiri dari HP. Backend tidak punya endpoint
-              // registrasi publik.
               const Text(
                 "Belum punya akun? Hubungi admin.",
                 style: TextStyle(color: AppColors.textGrey),
@@ -197,6 +125,86 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+
+  Widget _buildLoginForm() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        children: [
+          _buildLabel("NIP", AppColors.textDark),
+          TextField(
+            controller: _nipController,
+            style: const TextStyle(color: AppColors.textDark),
+            decoration: _inputDecoration("Masukkan NIP", Icons.badge_outlined),
+          ),
+          const SizedBox(height: 18),
+          _buildLabel("Password", AppColors.textDark),
+          TextField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            style: const TextStyle(color: AppColors.textDark),
+            decoration: _inputDecoration(
+              "••••••••",
+              Icons.lock_outline,
+              suffix: IconButton(
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  color: AppColors.textGrey,
+                  size: 20,
+                ),
+                onPressed: () => setState(
+                  () => _obscurePassword = !_obscurePassword,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          _buildLoginButton(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoginButton() {
+    return SizedBox(
+      width: double.infinity,
+      height: 56,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.darkGreen,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+        onPressed: _isLoading ? null : _login,
+        child: _isLoading
+            ? const CircularProgressIndicator(color: Colors.white)
+            : const Text(
+                "Login",
+                style: TextStyle(color: Colors.white, fontSize: 18),
+              ),
+      ),
+    );
+  }
+
+  void _tampilkanPesan(String pesan) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pesan)));
+  }
+
+
 
   Widget _buildLabel(String text, Color textColor) => Padding(
     padding: const EdgeInsets.only(bottom: 6),
@@ -215,19 +223,20 @@ class _LoginScreenState extends State<LoginScreen> {
     String hint,
     IconData icon, {
     Widget? suffix,
-  }) => InputDecoration(
-    hintText: hint,
-    filled: true,
-    fillColor: Colors.white,
-    prefixIcon: Icon(icon, color: AppColors.textGrey, size: 20),
-    suffixIcon: suffix,
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(color: AppColors.borderLight),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(color: AppColors.borderLight, width: 1.5),
-    ),
-  );
+  }) =>
+      InputDecoration(
+        hintText: hint,
+        filled: true,
+        fillColor: Colors.white,
+        prefixIcon: Icon(icon, color: AppColors.textGrey, size: 20),
+        suffixIcon: suffix,
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: AppColors.borderLight),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: AppColors.borderLight, width: 1.5),
+        ),
+      );
 }
