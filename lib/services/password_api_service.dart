@@ -8,13 +8,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:http/http.dart' as http;
 
+import '../config/api_config.dart';
 import 'session_manager.dart';
 
 class PasswordApiService {
-  // Satu sumber alamat server dengan layar lain, supaya saat IP backend
-  // berubah tidak ada endpoint yang tertinggal memakai host lama.
-  static String get _baseUrl => '${SessionManager.baseUrl}/api';
-
   /// Mengembalikan (sukses, pesan). Menangani validasi 422 dari server.
   Future<(bool, String)> changePassword({
     required String currentPassword,
@@ -30,7 +27,7 @@ class PasswordApiService {
     // ke tangan pengguna: build rilis menolak jalan kalau server bukan HTTPS.
     // Saat backend produksi sudah ber-TLS, pasang kembali PinnedHttpClient
     // (lihat core/security/certificate_pinning.dart) beserta asset PEM-nya.
-    if (kReleaseMode && !Uri.parse(_baseUrl).isScheme('https')) {
+    if (kReleaseMode && !Uri.parse(ApiConfig.baseUrl).isScheme('https')) {
       return (
         false,
         'Konfigurasi tidak aman: ganti password membutuhkan koneksi HTTPS.',
@@ -48,10 +45,11 @@ class PasswordApiService {
 
       final res = await http
           .post(
-            Uri.parse('$_baseUrl/password'),
+            Uri.parse(
+              ApiConfig.buildUrl(ApiConfig.changePasswordEndpoint),
+            ),
             headers: {
-              'Authorization': 'Bearer $token',
-              'Accept': 'application/json',
+              ...SessionManager.authHeaders(token),
               'Content-Type': 'application/json',
             },
             body: jsonEncode({

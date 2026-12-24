@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../config/api_config.dart';
 import 'session_manager.dart';
 
 /// Identitas karyawan yang sedang login.
@@ -46,21 +47,37 @@ class ProfileResult {
 /// dan foto pengguna secara hardcode, sehingga Dashboard dan Settings bisa
 /// menampilkan orang yang berbeda.
 class UserProfileService {
+  // Cache antar-layar agar pindah tab tidak mengunduh ulang profil & foto.
+  // Terikat pada token pemiliknya: begitu akun atau token berganti, cache lama
+  // tidak berlaku, sehingga data karyawan lain tidak mungkin tampil.
+  static String? _cacheToken;
+  static UserProfile? _cacheProfile;
+  static Uint8List? _cacheFoto;
+
+  static void _ikatCache(String token) {
+    if (_cacheToken == token) return;
+    _cacheToken = token;
+    _cacheProfile = null;
+    _cacheFoto = null;
+  }
+
   /// Mengambil nama & NIP. Tidak pernah melempar exception.
-  static Future<ProfileResult> fetch() async {
+  static Future<ProfileResult> fetch({bool refresh = false}) async {
     try {
       final token = await SessionManager.token();
       if (token == null || token.isEmpty) {
         return const ProfileResult(ProfileStatus.unauthorized);
       }
 
+      _ikatCache(token);
+      if (!refresh && _cacheProfile != null) {
+        return ProfileResult(ProfileStatus.ok, profile: _cacheProfile);
+      }
+
       final res = await http
           .get(
-            Uri.parse('${SessionManager.baseUrl}/api/user'),
-            headers: {
-              'Accept': 'application/json',
-              'Authorization': 'Bearer $token',
-            },
+            Uri.parse(ApiConfig.buildUrl(ApiConfig.getUserEndpoint)),
+            headers: SessionManager.authHeaders(token),
           )
           .timeout(const Duration(seconds: 8));
 
@@ -75,14 +92,14 @@ class UserProfileService {
       }
 
       final data = jsonDecode(res.body)['data'];
-      return ProfileResult(
-        ProfileStatus.ok,
-        profile: UserProfile(
-          nama: (data?['nama_lengkap'] as String?) ?? '-',
-          nip: (data?['nip'] as String?) ?? '-',
-          jabatan: (data?['jabatan'] as String?) ?? '-',
-        ),
+      final profile = UserProfile(
+        nama: (data?['nama_lengkap'] as String?) ?? '-',
+        nip: (data?['nip'] as String?) ?? '-',
+        jabatan: (data?['jabatan'] as String?) ?? '-',
       );
+      // Token bisa berganti selama menunggu respons; jangan simpan data lama.
+      if (_cacheToken == token) _cacheProfile = profile;
+      return ProfileResult(ProfileStatus.ok, profile: profile);
     } on FormatException {
       return const ProfileResult(
         ProfileStatus.failed,
@@ -102,19 +119,25 @@ class UserProfileService {
   ///
   /// Mengembalikan null bila foto belum diunggah admin (404) atau gagal
   /// diunduh; itu kondisi normal, bukan error yang perlu ditampilkan.
-  static Future<Uint8List?> fetchPhoto() async {
+  static Future<Uint8List?> fetchPhoto({bool refresh = false}) async {
     try {
       final token = await SessionManager.token();
       if (token == null || token.isEmpty) return null;
 
+      _ikatCache(token);
+      if (!refresh && _cacheFoto != null) return _cacheFoto;
+
       final res = await http
           .get(
-            Uri.parse('${SessionManager.baseUrl}/api/reference-photo'),
-            headers: {'Authorization': 'Bearer $token'},
+            Uri.parse(
+              ApiConfig.buildUrl(ApiConfig.referencePhotoEndpoint),
+            ),
+            headers: SessionManager.authHeaders(token),
           )
           .timeout(const Duration(seconds: 8));
 
       if (res.statusCode != 200 || res.bodyBytes.isEmpty) return null;
+      if (_cacheToken == token) _cacheFoto = res.bodyBytes;
       return res.bodyBytes;
     } catch (_) {
       return null;

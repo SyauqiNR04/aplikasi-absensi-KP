@@ -2,12 +2,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:excel/excel.dart' hide Border, BorderStyle;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
+import '../config/api_config.dart';
 import '../constants/app_styles.dart'; // Import File Warna Global
 import '../widgets/custom_bottom_nav.dart'; // Import Custom Bottom Nav
 import '../services/session_manager.dart';
@@ -21,10 +21,6 @@ class RiwayatAbsensiPage extends StatefulWidget {
 }
 
 class _RiwayatAbsensiPageState extends State<RiwayatAbsensiPage> {
-  // Satu sumber alamat server dengan layar lain, supaya saat IP backend
-  // berubah tidak ada endpoint yang tertinggal memakai host lama.
-  String get baseUrl => SessionManager.baseUrl;
-
   List<dynamic> historyData = [];
   bool isLoading = true;
 
@@ -49,11 +45,10 @@ class _RiwayatAbsensiPageState extends State<RiwayatAbsensiPage> {
 
   // === FUNGSI AMBIL DATA RIWAYAT ===
   Future<void> fetchHistory() async {
-    final url = Uri.parse('$baseUrl/api/history/${widget.nip}');
+    final url = Uri.parse(ApiConfig.buildAttendanceHistoryUrl(widget.nip));
 
     try {
-      SharedPreferences prefs = await SharedPreferences.getInstance();
-      String? token = prefs.getString('token');
+      final token = await SessionManager.token();
 
       _token = token;
 
@@ -70,10 +65,7 @@ class _RiwayatAbsensiPageState extends State<RiwayatAbsensiPage> {
 
       final response = await http.get(
         url,
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Accept': 'application/json',
-        },
+        headers: SessionManager.authHeaders(token),
       );
 
       if (!mounted) return;
@@ -352,38 +344,35 @@ class _RiwayatAbsensiPageState extends State<RiwayatAbsensiPage> {
                   ),
                 ],
               ),
+              // Tombol "X" di sini sebelumnya memanggil Navigator.pop(context)
+              // tanpa syarat — bug yang sama seperti di camera_screen.dart.
+              // Halaman ini juga hanya bisa dibuka lewat tab "Reports" di
+              // CustomBottomNav (Navigator.pushReplacement), jadi selalu jadi
+              // satu-satunya rute di stack; pop() mengosongkan Navigator ->
+              // layar hitam. Tombolnya dihapus, keluar lewat bottom nav.
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: AppColors.accentGreen,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: const Icon(
-                          Icons.shield,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Text(
-                        "Attendance Pro",
-                        style: TextStyle(
-                          color: AppColors.darkGreen,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: AppColors.accentGreen,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Icon(
+                      Icons.shield,
+                      color: Colors.white,
+                      size: 18,
+                    ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.darkGreen),
-                    onPressed: () => Navigator.pop(context),
+                  const SizedBox(width: 12),
+                  const Text(
+                    "Attendance Pro",
+                    style: TextStyle(
+                      color: AppColors.darkGreen,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import '../config/api_config.dart';
 import '../constants/app_styles.dart';
 import '../widgets/custom_bottom_nav.dart';
 import '../services/office_settings_service.dart';
@@ -23,10 +23,6 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  // Alamat server memakai SessionManager agar tidak ada salinan kedua yang
-  // bisa tertinggal saat IP backend berubah.
-  static String get _baseUrl => SessionManager.baseUrl;
-
   Map<String, dynamic>? _attendance;
   bool _isLoadingToday = true;
   Timer? _clockTimer;
@@ -55,8 +51,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _muatPengaturanKantor();
   }
 
-  Future<void> _muatPengaturanKantor() async {
-    final office = await OfficeSettingsService.fetch();
+  Future<void> _muatPengaturanKantor({bool segarkan = false}) async {
+    final office = await OfficeSettingsService.fetch(refresh: segarkan);
     if (!mounted) return;
     setState(() => _office = office);
     // Jarak baru bisa dihitung setelah titik pusat geofence diketahui.
@@ -120,10 +116,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  Future<void> _muatProfil() async {
+  Future<void> _muatProfil({bool segarkan = false}) async {
     if (mounted) setState(() => _isLoadingProfil = true);
 
-    final hasil = await UserProfileService.fetch();
+    final hasil = await UserProfileService.fetch(refresh: segarkan);
     if (!mounted) return;
 
     switch (hasil.status) {
@@ -143,7 +139,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         });
     }
 
-    final foto = await UserProfileService.fetchPhoto();
+    final foto = await UserProfileService.fetchPhoto(refresh: segarkan);
     if (!mounted || foto == null) return;
     setState(() => _fotoProfil = foto);
   }
@@ -152,8 +148,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _muatSemua() async {
     await Future.wait([
       _muatStatusHariIni(),
-      _muatProfil(),
-      _muatPengaturanKantor(),
+      _muatProfil(segarkan: true),
+      _muatPengaturanKantor(segarkan: true),
     ]);
   }
 
@@ -166,8 +162,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _muatStatusHariIni() async {
     if (mounted) setState(() => _isLoadingToday = true);
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
+      final token = await SessionManager.token();
       if (token == null) {
         if (mounted) setState(() => _isLoadingToday = false);
         return;
@@ -175,11 +170,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       final res = await http
           .get(
-            Uri.parse('$_baseUrl/api/attendances/today'),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Accept': 'application/json',
-            },
+            Uri.parse(
+              ApiConfig.buildUrl(ApiConfig.attendancesTodayEndpoint),
+            ),
+            headers: SessionManager.authHeaders(token),
           )
           .timeout(const Duration(seconds: 8));
 
@@ -200,32 +194,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _isLoadingToday = false);
-    }
-  }
-
-  Future<void> _prosesLogout(BuildContext context) async {
-    SharedPreferences prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('token');
-
-    if (token != null && token.isNotEmpty) {
-      try {
-        await http
-            .post(
-              Uri.parse('$_baseUrl/api/logout'),
-              headers: {
-                'Accept': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
-            )
-            .timeout(const Duration(seconds: 5));
-      } catch (_) {
-        // Tetap hapus sesi lokal walau server tidak terjangkau.
-      }
-    }
-
-    await prefs.remove('token');
-    if (context.mounted) {
-      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
     }
   }
 
@@ -488,7 +456,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           Icons.logout,
                           color: AppColors.darkGreen,
                         ),
-                        onPressed: () => _prosesLogout(context),
+                        onPressed: () => SessionManager.logout(context),
                       ),
                     ],
                   ),

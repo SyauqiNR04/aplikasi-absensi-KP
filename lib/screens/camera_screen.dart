@@ -5,8 +5,8 @@ import 'package:camera/camera.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../main.dart'; // Sesuaikan jika path berbeda
+import '../config/api_config.dart';
 import '../constants/app_styles.dart'; // Import File Warna Global
 import '../widgets/custom_bottom_nav.dart'; // Import Custom Bottom Nav
 import '../services/liveness_challenge.dart';
@@ -60,12 +60,16 @@ class _CameraScreenState extends State<CameraScreen>
   // Satu sumber alamat server dengan layar lain: saat IP backend berubah,
   // tidak ada endpoint yang tertinggal memakai host lama.
   static final _refPhotoUrl =
-      "${SessionManager.baseUrl}/api/reference-photo";
+      ApiConfig.buildUrl(ApiConfig.referencePhotoEndpoint);
   FaceVerificationService? _faceVerification;
 
   final AttendanceApiService _attendanceApi = AttendanceApiService();
   bool _isMatcherLoading = true;
   String? _matcherLoadError;
+
+  // Hasil pencocokan wajah terakhir, sumber angka kartu TRUST SCORE.
+  // Null sebelum verifikasi berjalan.
+  FaceMatchResult? _hasilWajah;
 
   // Pesan status selama proses ambil-foto & kirim-absensi (menimpa pesan
   // liveness saat isLoading/isAbsensiSelesai aktif).
@@ -83,6 +87,22 @@ class _CameraScreenState extends State<CameraScreen>
       case LivenessStatus.failed:
         return _livenessState.instruction;
     }
+  }
+
+  /// Teks kartu TRUST SCORE. Persentase hanya ditampilkan bila wajah benar-benar
+  /// sudah dinilai; foto buram atau tanpa wajah tidak menghasilkan skor.
+  String get _trustScoreLabel {
+    final hasil = _hasilWajah;
+    if (hasil == null) return isLoading ? "Menilai..." : "Belum dinilai";
+    final persen = hasil.similarityPercent;
+    if (persen == null) return "Tidak ternilai";
+    return "${persen.toStringAsFixed(1)}% ${hasil.isMatch ? 'Cocok' : 'Beda'}";
+  }
+
+  Color get _trustScoreColor {
+    final hasil = _hasilWajah;
+    if (hasil == null) return AppColors.goldAccent;
+    return hasil.isMatch ? AppColors.darkGreen : Colors.red.shade700;
   }
 
   bool get isBlinked => _livenessState.status == LivenessStatus.passed;
@@ -127,8 +147,7 @@ class _CameraScreenState extends State<CameraScreen>
   // === FUNGSI: Muat model MobileFaceNet + siapkan service face matching ===
   Future<void> _inisialisasiFaceVerification() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token') ?? '';
+      final token = await SessionManager.token() ?? '';
 
       final matcher = await EmbeddingFaceMatcher.load();
       final service = FaceVerificationService(
@@ -229,6 +248,7 @@ class _CameraScreenState extends State<CameraScreen>
     setState(() {
       isAbsensiSelesai = false;
       isLoading = false;
+      _hasilWajah = null;
       _captureStatusMessage = null;
     });
 
@@ -298,6 +318,7 @@ class _CameraScreenState extends State<CameraScreen>
   Future<void> _prosesAbsensi() async {
     setState(() {
       isLoading = true;
+      _hasilWajah = null;
       _captureStatusMessage = "Menyiapkan data...";
     });
 
@@ -321,6 +342,8 @@ class _CameraScreenState extends State<CameraScreen>
         File(fotoFile.path),
         _refPhotoUrl,
       );
+      if (!mounted) return;
+      setState(() => _hasilWajah = matchResult);
       if (!matchResult.isMatch) {
         debugPrint(
           "FaceMatch gagal: status=${matchResult.status} pesan_asli=${matchResult.message}",
@@ -412,7 +435,7 @@ class _CameraScreenState extends State<CameraScreen>
         _captureStatusMessage = "Error jaringan";
       });
     } finally {
-      setState(() => isLoading = false);
+      if (mounted) setState(() => isLoading = false);
     }
   }
 
@@ -444,9 +467,17 @@ class _CameraScreenState extends State<CameraScreen>
     _livenessSub?.cancel();
     _liveness.dispose();
     _faceVerification?.dispose();
-    try {
-      _controller?.stopImageStream();
-    } catch (_) {}
+    // stopImageStream() itu Future (async): dipanggil tanpa await di dalam
+    // dispose() (yang wajib sync) membuat try-catch sync di bawah TIDAK
+    // pernah menangkap error-nya — errornya baru muncul belakangan sebagai
+    // Unhandled Exception. Cek isStreamingImages dulu supaya tidak
+    // memanggilnya saat stream memang sudah berhenti (mis. sudah dihentikan
+    // manual oleh _prosesAbsensi), lalu .catchError sebagai jaga-jaga kalau
+    // state berubah tepat di antara pengecekan dan pemanggilan.
+    final controller = _controller;
+    if (controller != null && controller.value.isStreamingImages) {
+      controller.stopImageStream().catchError((_) {});
+    }
     _controller?.dispose();
     _faceDetector.close();
     super.dispose();
@@ -487,39 +518,38 @@ class _CameraScreenState extends State<CameraScreen>
                   ),
                 ],
               ),
+              // Tombol "X" di sini sebelumnya memanggil Navigator.pop(context)
+              // tanpa syarat. Saat layar ini dibuka lewat tab "Verify" di
+              // CustomBottomNav (Navigator.pushReplacement, bukan push),
+              // CameraScreen adalah satu-satunya rute di stack, sehingga
+              // pop() mengosongkan seluruh Navigator -> layar hitam (bukan
+              // error/crash, cuma tidak ada rute lain yang bisa di-build).
+              // Tombolnya dihapus; keluar dari layar ini sekarang lewat
+              // navigasi tab bottom nav seperti biasa.
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE5EEFF),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.borderLight),
-                        ),
-                        child: const Icon(
-                          Icons.shield,
-                          color: AppColors.darkGreen,
-                          size: 18,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Text(
-                        "Attendance Pro",
-                        style: TextStyle(
-                          color: AppColors.darkGreen,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE5EEFF),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.borderLight),
+                    ),
+                    child: const Icon(
+                      Icons.shield,
+                      color: AppColors.darkGreen,
+                      size: 18,
+                    ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.darkGreen),
-                    onPressed: () => Navigator.pop(context),
+                  const SizedBox(width: 12),
+                  const Text(
+                    "Attendance Pro",
+                    style: TextStyle(
+                      color: AppColors.darkGreen,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),
@@ -907,8 +937,8 @@ class _CameraScreenState extends State<CameraScreen>
                         Expanded(
                           child: _buildInfoCard(
                             "TRUST SCORE",
-                            "98.4% Secure",
-                            AppColors.goldAccent,
+                            _trustScoreLabel,
+                            _trustScoreColor,
                           ),
                         ),
                       ],

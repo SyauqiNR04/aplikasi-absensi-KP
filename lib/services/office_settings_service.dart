@@ -7,7 +7,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'session_manager.dart';
+import '../config/api_config.dart';
 
 /// Aturan absensi yang ditetapkan admin. Nilai-nilai inilah yang dipakai
 /// server untuk menilai telat/tidaknya seorang karyawan, jadi menampilkannya
@@ -39,15 +39,21 @@ class OfficeSettings {
 }
 
 class OfficeSettingsService {
+  /// Hasil terakhir, dipakai bersama antar-layar agar pindah tab tidak
+  /// mengunduh ulang. Hanya untuk tampilan: server tetap penentu aturan.
+  static OfficeSettings? _cache;
+
   /// Mengembalikan null bila gagal — pemanggil cukup menyembunyikan bagian
   /// ini alih-alih menampilkan error, karena datanya pelengkap, bukan inti.
   ///
   /// Endpoint ini publik (tanpa auth), jadi tidak perlu token.
-  static Future<OfficeSettings?> fetch() async {
+  static Future<OfficeSettings?> fetch({bool refresh = false}) async {
+    if (!refresh && _cache != null) return _cache;
+
     try {
       final res = await http
           .get(
-            Uri.parse('${SessionManager.baseUrl}/api/settings'),
+            Uri.parse(ApiConfig.buildUrl(ApiConfig.settingsEndpoint)),
             headers: {'Accept': 'application/json'},
           )
           .timeout(const Duration(seconds: 8));
@@ -57,7 +63,7 @@ class OfficeSettingsService {
       final data = jsonDecode(res.body)['data'];
       if (data == null) return null;
 
-      return OfficeSettings(
+      return _cache = OfficeSettings(
         namaLokasi: (data['nama_lokasi'] as String?) ?? '-',
         jamMasuk: _jam(data['jam_masuk'] as String?),
         jamPulang: _jam(data['jam_pulang'] as String?),

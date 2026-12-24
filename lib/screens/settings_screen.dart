@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/app_styles.dart';
@@ -115,29 +114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (konfirmasi != true || !mounted) return;
 
     setState(() => _isLoggingOut = true);
-
-    final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('token');
-
-    if (token != null && token.isNotEmpty) {
-      try {
-        await http
-            .post(
-              Uri.parse('${SessionManager.baseUrl}/api/logout'),
-              headers: {
-                'Accept': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
-            )
-            .timeout(const Duration(seconds: 5));
-      } catch (_) {
-        // Tetap hapus sesi lokal walau server tidak terjangkau.
-      }
-    }
-
-    await prefs.remove('token');
-    if (!mounted) return;
-    Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    await SessionManager.logout(context);
   }
 
   void _tampilkanPesan(String pesan) {

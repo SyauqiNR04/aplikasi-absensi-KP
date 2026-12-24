@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:http/http.dart' as http;
 
+import '../config/api_config.dart';
 import '../core/security/certificate_pinning.dart';
 import '../core/security/device_security.dart';
 import 'device_install_id.dart';
@@ -65,10 +66,6 @@ class AttendanceBlockedException implements Exception {
 ///   5. Flag integritas & bukti verifikasi wajah ikut dikirim (zero-trust:
 ///      server yang menilai, bukan aplikasi).
 class AttendanceApiService {
-  /// Satu sumber alamat server dengan layar lain, supaya saat IP backend
-  /// berubah tidak ada endpoint yang tertinggal memakai host lama.
-  static String get _baseUrl => '${SessionManager.baseUrl}/api';
-
   Future<AttendanceSubmitResult> submitAttendance({
     required double latitude,
     required double longitude,
@@ -94,7 +91,7 @@ class AttendanceApiService {
     // terbaca siapa pun yang menyadap jaringan. Build rilis menolak jalan
     // kalau server bukan HTTPS, supaya kompromi pengembangan itu tidak pernah
     // ikut terbawa ke tangan pengguna.
-    final isHttps = Uri.parse(_baseUrl).isScheme('https');
+    final isHttps = Uri.parse(ApiConfig.baseUrl).isScheme('https');
     if (kReleaseMode && !isHttps) {
       throw const AttendanceBlockedException(
         'Konfigurasi tidak aman: absensi membutuhkan koneksi HTTPS.',
@@ -124,9 +121,10 @@ class AttendanceApiService {
       // request yang sama tidak bisa diulang untuk percobaan kedua.
       Future<http.Response> kirim(String bearer) async {
         final request =
-            http.MultipartRequest('POST', Uri.parse('$_baseUrl/attendances'))
-              ..headers['Authorization'] = 'Bearer $bearer'
-              ..headers['Accept'] = 'application/json';
+            http.MultipartRequest(
+              'POST',
+              Uri.parse(ApiConfig.buildUrl(ApiConfig.attendancesEndpoint)),
+            )..headers.addAll(SessionManager.authHeaders(bearer));
 
         if (integrityToken != null) {
           request.headers['X-Integrity-Token'] = integrityToken; // (4)
@@ -206,11 +204,8 @@ class AttendanceApiService {
   Future<String?> _refreshToken(http.Client client, String currentToken) async {
     try {
       final res = await client.post(
-        Uri.parse('$_baseUrl/refresh'),
-        headers: {
-          'Authorization': 'Bearer $currentToken',
-          'Accept': 'application/json',
-        },
+        Uri.parse(ApiConfig.buildUrl(ApiConfig.refreshTokenEndpoint)),
+        headers: SessionManager.authHeaders(currentToken),
       ).timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
